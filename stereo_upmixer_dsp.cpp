@@ -17,8 +17,8 @@ const pdef kParams[] = {
 	{ L"Center level",        L"dB", -30, 12, 0.5f,   0, 1 },   //  1
 	{ L"Side level",          L"dB", -30, 12, 0.5f,   0, 1 },   //  2
 	{ L"Rear level",          L"dB", -30, 12, 0.5f,   0, 1 },   //  3
-	{ L"Bass (LFE) level",    L"dB", -30, 12, 0.5f,   0, 1 },   //  4
-	{ L"Crossover (LFE)",     L"Hz",  40, 200, 5,   100, 0 },   //  5
+	{ L"Bass (LFE) level",    L"dB", -30, 30, 0.5f,   0, 1 },   //  4
+	{ L"Crossover (LFE)",     L"Hz",  40, 300, 5,   100, 0 },   //  5
 	{ L"Focus",               L"%",    0, 100, 5,    50, 0 },   //  6
 	{ L"Surround amount",     L"%",    0, 100, 5,    60, 0 },   //  7
 	{ L"Center focus",        L"%",    0, 100, 5,    50, 0 },   //  8
@@ -30,21 +30,23 @@ const pdef kParams[] = {
 	{ nullptr, nullptr, 0, 0, 0, 0, 0 },                          // 14: mode (no slider)
 	{ nullptr, nullptr, 0, 0, 0, 0, 0 },                          // 15: 2.1 padding checkbox (no slider)
 	{ L"Side/rear separation", L"%",   0, 100, 5,    50, 0 },   // 16 (added last so older saved presets still load)
+	{ L"Bass to center",      L"%",    0, 100, 5,     0, 0 },   // 17 (also appended: adds the low-passed LFE to the center channel, for a shaker on a centre/sub jack)
 };
 constexpr int kHighpass = 13;                // checkbox, 0 / 1
 constexpr int kMode = 14;                    // 0 = 2.1, 1 = 5.1, 2 = 7.1
 constexpr int kPad = 15;                     // 2.1 mode only: output as a 5.1 layout, 0 / 1
 constexpr int kSep = 16;
-constexpr int kTotal = 17;
+constexpr int kFeed = 17;
+constexpr int kTotal = 18;
 // Order of the sliders in the dialog (preset indices)
-constexpr int kRows[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, kSep, 12 };
+constexpr int kRows[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, kSep, 12, kFeed };
 constexpr int kNumRows = (int)(sizeof(kRows) / sizeof(kRows[0]));
 constexpr float kDefaultMode = 2.0f;         // 7.1; also what presets from before the mode option load as
 
 // Which sliders are used in each mode (bit i = preset index i)
-constexpr unsigned kMask71 = ((1u << 13) - 1) | (1u << kSep);
+constexpr unsigned kMask71 = ((1u << 13) - 1) | (1u << kSep) | (1u << kFeed);
 constexpr unsigned kMask51 = kMask71 & ~((1u << 2) | (1u << 11) | (1u << kSep));   // no side level, rear share or separation
-constexpr unsigned kMask21 = (1u << 0) | (1u << 4) | (1u << 5);
+constexpr unsigned kMask21 = (1u << 0) | (1u << 4) | (1u << 5) | (1u << kFeed);   // the feed needs the 5.1 layout in 2.1 mode
 
 unsigned mask_for(int mode) { return mode == 0 ? kMask21 : (mode == 1 ? kMask51 : kMask71); }
 
@@ -79,6 +81,7 @@ stereo_upmixer::params to_params(const float * v) {
 	p.crossHz = v[5]; p.focus = v[6]; p.surroundAmt = v[7]; p.centerFocus = v[8];
 	p.lowCutHz = v[9]; p.highCutHz = v[10]; p.rearShare = v[11]; p.rearDelayMs = v[12];
 	p.separation = v[kSep];
+	p.bassFeed = v[kFeed];
 	p.highpass = v[kHighpass] > 0.5f;
 	p.mode = (int)v[kMode];
 	p.pad51 = v[kPad] > 0.5f;
@@ -94,15 +97,15 @@ struct dlg_ctx { dsp_preset_edit_callback * cb; float v[kTotal]; };
 
 // Dialog layout, in dialog units (they scale with the dialog font and the display DPI). Two columns like the Equalizer APO panel:
 // name | slider | value. kCols gives the preset index of each row (kRowMode / kRowHighpass = the Mode drop-down / High-pass check box).
-constexpr int kRowMode = -1, kRowHighpass = -2;
-constexpr int kCols[2][8] = {
-	{ kRowMode, 0, 1, 2, 3, 4, 5, kRowHighpass },            // left: mode, levels, crossover, high-pass
-	{ 6, 7, 8, 9, 10, 11, kSep, 12 },                        // right: how the surrounds are made
+constexpr int kRowMode = -1, kRowHighpass = -2, kRowNone = -3;
+constexpr int kCols[2][9] = {
+	{ kRowMode, 0, 1, 2, 3, 4, 5, kRowHighpass, kFeed },     // left: mode, levels, crossover, high-pass, bass to center
+	{ 6, 7, 8, 9, 10, 11, kSep, 12, kRowNone },              // right: how the surrounds are made
 };
 constexpr int kMargin = 8, kRowH = 14, kNameW = 68, kSliderW = 90, kValueW = 34, kGap = 4, kColGap = 12;
 constexpr int kColW = kNameW + kGap + kSliderW + kGap + kValueW;
 constexpr int kClientW = kMargin * 2 + kColW * 2 + kColGap;
-constexpr int kPadY = kMargin + 8 * kRowH + 6;                // "2.1 mode: 5.1 layout" check box
+constexpr int kPadY = kMargin + 9 * kRowH + 6;                // "2.1 mode: 5.1 layout" check box
 constexpr int kBtnY = kPadY + 10 + 8;                         // Reset / OK / Cancel
 constexpr int kClientH = kBtnY + 14 + kMargin;
 
@@ -158,8 +161,9 @@ INT_PTR CALLBACK dlg_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 		};
 		for (int col = 0; col < 2; ++col) {
 			const int x = kMargin + col * (kColW + kColGap);
-			for (int row = 0; row < 8; ++row) {
+			for (int row = 0; row < 9; ++row) {
 				const int i = kCols[col][row];
+				if (i == kRowNone) continue;
 				const int y = kMargin + row * kRowH;
 				const int sx = x + kNameW + kGap;
 				if (i == kRowMode) {

@@ -93,6 +93,12 @@ The signal processing is in `stereo_upmixer_core.h` and has no SDK dependency. S
 - Large LFE boosts are soft-limited; the other channels have no limiter, so large level boosts there can clip.
 - Dragging a slider rebuilds the DSP each step, which can cause brief glitches while dragging.
 
+- New **Bass to center** setting (0 to 100 %, off by default) for a bass shaker on a centre/sub jack.
+
+## AI Disclosure
+
+This project was created with the assistance of AI.
+
 ## Changelog
 
 ### 1.1.0
